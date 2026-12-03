@@ -30,7 +30,8 @@ import source_probe  # noqa: E402
 UA = source_probe.UA
 MAX_BYTES = 25 * 1024 * 1024
 DELAY = 2.0
-MAX_PAGES = 80
+MAX_PAGES = 80                      # standard sideloft pr. kæde
+CHAIN_MAX_PAGES = {"bilka": 130}    # undtagelser (Bilka meldte 87 sider 3/12 2026)
 MAX_REQUESTS = 600
 COMPLETE_SHARE = 0.98
 
@@ -51,6 +52,10 @@ def http_get(url, opener=urllib.request.urlopen):
         return None, b""
 
 
+def page_limit(slug):
+    return CHAIN_MAX_PAGES.get(slug, MAX_PAGES)
+
+
 def page_url(url, n):
     return url if n == 1 else url + ("&" if urllib.parse.urlparse(url).query else "?") + "page=%d" % n
 
@@ -58,7 +63,7 @@ def page_url(url, n):
 def fetch_chain(slug, url, today, get=http_get, sleep=time.sleep, budget=None):
     budget = budget or Budget()
     st = {"store": slug, "pages_fetched": 0, "total_reported": None, "last_page": None, "fetched_ids": 0,
-          "accepted": 0, "rejected": {}, "complete": False, "stopped": None, "chains": {}}
+          "accepted": 0, "rejected": {}, "complete": False, "stopped": None, "chains": {}, "page_limit": page_limit(slug)}
     seen, offers, reasons, buckets = set(), {}, collections.Counter(), collections.Counter()
 
     def load(n):
@@ -84,7 +89,7 @@ def fetch_chain(slug, url, today, get=http_get, sleep=time.sleep, budget=None):
     if info is None:
         return st, offers
     st["pages_needed"] = info.get("lastValidPageNumber") or 1  # ukappet: kun til overvågning, bruges ikke af importvagten
-    st["total_reported"], st["last_page"] = info.get("totalNumberOfItems"), min(st["pages_needed"], MAX_PAGES)
+    st["total_reported"], st["last_page"] = info.get("totalNumberOfItems"), min(st["pages_needed"], st["page_limit"])
     total = st["total_reported"] or len(seen)
     done = lambda: len(seen) >= total * COMPLETE_SHARE
     last = st["last_page"]
@@ -124,10 +129,10 @@ def range_buckets(items, today):
 
 
 def summary_lines(results):
-    lines = ["| kilde | sider hentet | set/i alt | accepteret | afvist | kæde | komplet | stop |", "|---|---|---|---|---|---|---|---|"]
+    lines = ["| kilde | sider hentet | sideloft | set/i alt | accepteret | afvist | kæde | komplet | stop |", "|---|---|---|---|---|---|---|---|---|"]
     for st in results:
-        lines.append("| %s | %s | %s/%s | %s | %s | %s | %s | %s |" % (
-            st["store"], st["pages_fetched"], st["fetched_ids"], st["total_reported"], st["accepted"],
+        lines.append("| %s | %s | %s | %s/%s | %s | %s | %s | %s | %s |" % (
+            st["store"], st["pages_fetched"], page_limit(st["store"]), st["fetched_ids"], st["total_reported"], st["accepted"],
             json.dumps(st["rejected"], ensure_ascii=False), ",".join(st["chains"]) or "-",
             "ja" if st["complete"] else "nej", st["stopped"] or "-"))
     issues = [(st["store"], st["date_issues"]) for st in results if st.get("date_issues")]
@@ -166,7 +171,8 @@ def fetch_report(per_store, requests_left=None):
     """Kun tal til overvågning (ingen tilbud): sider hentet og krævet pr. kæde, grænser og forbrugte forespørgsler.
     Ligger uden for stores/import_report og læses ikke af importvagten."""
     chains = {st["store"]: {"pages_fetched": st.get("pages_fetched", 0), "pages_needed": st.get("pages_needed"),
-                            "stopped": st.get("stopped")} for st, _ in per_store}
+                            "stopped": st.get("stopped"),
+                            "page_limit": page_limit(st["store"])} for st, _ in per_store}
     rep = {"page_limit": MAX_PAGES, "request_budget": MAX_REQUESTS, "chains": chains}
     if requests_left is not None:
         rep["requests_used"] = MAX_REQUESTS - requests_left

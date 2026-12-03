@@ -79,7 +79,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(rep["page_limit"], fo.MAX_PAGES)
         self.assertEqual(rep["request_budget"], fo.MAX_REQUESTS)
         self.assertEqual(rep["requests_used"], 7)
-        self.assertEqual(rep["chains"]["x"], {"pages_fetched": 2, "pages_needed": 4, "stopped": None})
+        self.assertEqual(rep["chains"]["x"], {"pages_fetched": 2, "pages_needed": 4, "stopped": None, "page_limit": 80})
         self.assertNotIn("offers", json.dumps(rep))
 
     def test_guarded_output_carries_fetch_report_without_changing_stores_or_import_report(self):
@@ -108,6 +108,50 @@ class FetchTests(unittest.TestCase):
         st, _ = fo.fetch_chain("x", "https://example.invalid/x", TODAY, site.get, lambda s: None, fo.Budget(5))
         self.assertLessEqual(len(site.calls), 5)
         self.assertEqual(st["stopped"], "request_budget")
+
+
+class PageLimitTests(unittest.TestCase):
+    def run_slug(self, slug, total):
+        site = FakeSite(total, False)
+        st, offers = fo.fetch_chain(slug, "https://example.invalid/tilbud/" + slug, TODAY, site.get, lambda s: None)
+        return site, st, offers
+
+    def test_limits_per_chain_and_unchanged_guards(self):
+        self.assertEqual(fo.page_limit("bilka"), 130)
+        for slug in fo.source_probe.CHAINS:
+            if slug != "bilka":
+                self.assertEqual(fo.page_limit(slug), 80, slug)
+        self.assertEqual((fo.MAX_REQUESTS, fo.COMPLETE_SHARE), (600, 0.98))
+
+    def test_bilka_feed_of_87_pages_is_complete(self):
+        site, st, offers = self.run_slug("bilka", 2596)
+        self.assertEqual((st["pages_needed"], st["last_page"]), (87, 87))
+        self.assertTrue(st["complete"])
+        self.assertIsNone(st["stopped"])
+        self.assertGreaterEqual(len(offers), 2596 * 0.98)
+        self.assertLessEqual(st["pages_fetched"], 87)
+
+    def test_bilka_is_capped_at_130_pages(self):
+        site, st, offers = self.run_slug("bilka", 150 * 30)
+        self.assertEqual((st["pages_needed"], st["last_page"]), (150, 130))
+        self.assertEqual(max(site.calls), 130)
+        self.assertEqual(st["pages_fetched"], 130)
+        self.assertFalse(st["complete"])
+
+    def test_other_chain_with_87_pages_is_still_capped_at_80(self):
+        site, st, offers = self.run_slug("netto", 2596)
+        self.assertEqual(max(site.calls), 80)
+        self.assertEqual(len(offers), 2400)
+        self.assertFalse(st["complete"])
+
+    def test_run_report_shows_limit_per_chain(self):
+        per_store = [self.run_slug(s, 40)[1:] for s in ("bilka", "netto")]
+        lines = fo.summary_lines([st for st, _ in per_store])
+        self.assertIn("| sideloft |", lines[0])
+        self.assertTrue(lines[2].startswith("| bilka | 2 | 130 |"))
+        self.assertTrue(lines[3].startswith("| netto | 2 | 80 |"))
+        chains = fo.fetch_report(per_store)["chains"]
+        self.assertEqual((chains["bilka"]["page_limit"], chains["netto"]["page_limit"]), (130, 80))
 
 
 class BucketTests(unittest.TestCase):

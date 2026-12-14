@@ -3699,19 +3699,19 @@
       "category": "drikkevarer",
       "package_amount": 0.5,
       "package_unit": "kg",
-      "estimated_reference_price_dkk": 85,
+      "estimated_reference_price_dkk": 70,
       "expected_normal_range_dkk": {
-        "low": 65,
-        "high": 105
+        "low": 45,
+        "high": 90
       },
-      "estimated_unit_price_dkk": 170,
+      "estimated_unit_price_dkk": 140,
       "confidence": "medium",
       "price_type": "estimated_normal_price",
       "use_for": "budgeting_and_non_offer_items",
-      "updated_at": "2026-10-12",
-      "previous_reference_price_dkk": 55,
-      "change_percent": 54.55,
-      "source_count": 1
+      "updated_at": "2026-12-14",
+      "previous_reference_price_dkk": 85,
+      "change_percent": -17.6,
+      "source_count": 2
     },
     {
       "id": "ref-186",
